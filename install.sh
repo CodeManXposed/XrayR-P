@@ -109,6 +109,13 @@ verify_checksum() {
         return 0
     fi
 
+    if [[ -n "${XRAYR_EXPECTED_SHA256:-}" && "${actual}" != "${XRAYR_EXPECTED_SHA256}" ]]; then
+        echo -e "${red}固定版本 SHA256 校验失败。${plain}"
+        echo -e "期望: ${XRAYR_EXPECTED_SHA256}"
+        echo -e "实际: ${actual}"
+        return 1
+    fi
+
     if [[ "${actual}" == "${expected}" ]]; then
         echo -e "SHA256 校验: ${green}正常${plain}"
         return 0

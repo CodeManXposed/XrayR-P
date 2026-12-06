@@ -24,6 +24,12 @@ verify_checksum "${payload}" "${digest}"
 printf 'SHA256= %s\n' "${expected}" >"${digest}"
 verify_checksum "${payload}" "${digest}"
 
+XRAYR_EXPECTED_SHA256="${expected}" verify_checksum "${payload}" "${digest}"
+if XRAYR_EXPECTED_SHA256="$(printf '%064d' 0)" verify_checksum "${payload}" "${digest}"; then
+    echo "verify_checksum accepted a mismatched pinned digest" >&2
+    exit 1
+fi
+
 printf 'SHA2-256= %064d\n' 0 >"${digest}"
 if verify_checksum "${payload}" "${digest}"; then
     echo "verify_checksum accepted a mismatched digest" >&2

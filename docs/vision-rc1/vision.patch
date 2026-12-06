@@ -1,0 +1,211 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: SledCloud Build <build@local.invalid>
+Date: Sun, 6 Dec 2026 04:10:50 +0800
+Subject: [PATCH] Fix Vision outer close after direct copy
+
+---
+ proxy/proxy.go                        | 23 +++++++++++++++++++-
+ proxy/vless/inbound/inbound.go        |  2 +-
+ proxy/vless/outbound/outbound.go      |  2 +-
+ transport/internet/reality/reality.go | 31 ++++++++++++++++++++++++---
+ transport/internet/tls/tls.go         | 17 +++++++++++++++
+ 5 files changed, 69 insertions(+), 6 deletions(-)
+
+diff --git a/proxy/proxy.go b/proxy/proxy.go
+index 926bf16..01efb99 100644
+--- a/proxy/proxy.go
++++ b/proxy/proxy.go
+@@ -92,6 +92,7 @@ type GetOutbound interface {
+ // It is used by XTLS to determine if switch to raw copy mode, It is used by Vision to calculate padding
+ type TrafficState struct {
+ 	UserUUID               []byte
++	OuterConn              net.Conn
+ 	NumberOfPacketToFilter int
+ 	EnableXtls             bool
+ 	IsTLS12orAbove         bool
+@@ -112,9 +113,10 @@ type TrafficState struct {
+ 	WriterSwitchToDirectCopy bool
+ }
+ 
+-func NewTrafficState(userUUID []byte) *TrafficState {
++func NewTrafficState(userUUID []byte, outerConn net.Conn) *TrafficState {
+ 	return &TrafficState{
+ 		UserUUID:                 userUUID,
++		OuterConn:                outerConn,
+ 		NumberOfPacketToFilter:   8,
+ 		EnableXtls:               false,
+ 		IsTLS12orAbove:           false,
+@@ -166,6 +168,7 @@ func (w *VisionReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
+ 				w.trafficState.WithinPaddingBuffers = false
+ 			} else if w.trafficState.CurrentCommand == 2 {
+ 				w.trafficState.WithinPaddingBuffers = false
++				SuppressOuterCloseNotify(w.trafficState.OuterConn)
+ 				w.trafficState.ReaderSwitchToDirectCopy = true
+ 			} else {
+ 				errors.LogInfo(w.ctx, "XtlsRead unknown command ", w.trafficState.CurrentCommand, buffer.Len())
+@@ -212,6 +215,7 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
+ 		for i, b := range mb {
+ 			if w.trafficState.IsTLS && b.Len() >= 6 && bytes.Equal(TlsApplicationDataStart, b.BytesTo(3)) {
+ 				if w.trafficState.EnableXtls {
++					SuppressOuterCloseNotify(w.trafficState.OuterConn)
+ 					w.trafficState.WriterSwitchToDirectCopy = true
+ 				}
+ 				var command byte = CommandPaddingContinue
+@@ -440,6 +444,23 @@ func XtlsFilterTls(buffer buf.MultiBuffer, trafficState *TrafficState, ctx conte
+ 	}
+ }
+ 
++type CloseNotifySuppressor interface {
++	SuppressCloseNotify()
++}
++
++// SuppressOuterCloseNotify prevents the outer TLS/REALITY layer from writing a
++// close_notify alert after Vision has switched the connection to direct copy.
++// At that point the peer is reading the inner TLS stream directly, so an outer
++// alert would be interpreted as inner TLS ciphertext and can cause BAD_RECORD_MAC.
++func SuppressOuterCloseNotify(conn net.Conn) {
++	if statConn, ok := conn.(*stat.CounterConnection); ok {
++		conn = statConn.Connection
++	}
++	if suppressor, ok := conn.(CloseNotifySuppressor); ok {
++		suppressor.SuppressCloseNotify()
++	}
++}
++
+ // UnwrapRawConn support unwrap stats, tls, utls, reality and proxyproto conn and get raw tcp conn from it
+ func UnwrapRawConn(conn net.Conn) (net.Conn, stats.Counter, stats.Counter) {
+ 	var readCounter, writerCounter stats.Counter
+diff --git a/proxy/vless/inbound/inbound.go b/proxy/vless/inbound/inbound.go
+index 3bb2c09..4f8172e 100644
+--- a/proxy/vless/inbound/inbound.go
++++ b/proxy/vless/inbound/inbound.go
+@@ -510,7 +510,7 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
+ 
+ 	serverReader := link.Reader // .(*pipe.Reader)
+ 	serverWriter := link.Writer // .(*pipe.Writer)
+-	trafficState := proxy.NewTrafficState(account.ID.Bytes())
++	trafficState := proxy.NewTrafficState(account.ID.Bytes(), connection)
+ 	postRequest := func() error {
+ 		defer timer.SetTimeout(sessionPolicy.Timeouts.DownlinkOnly)
+ 
+diff --git a/proxy/vless/outbound/outbound.go b/proxy/vless/outbound/outbound.go
+index 027a241..f6c4095 100644
+--- a/proxy/vless/outbound/outbound.go
++++ b/proxy/vless/outbound/outbound.go
+@@ -180,7 +180,7 @@ func (h *Handler) Process(ctx context.Context, link *transport.Link, dialer inte
+ 
+ 	clientReader := link.Reader // .(*pipe.Reader)
+ 	clientWriter := link.Writer // .(*pipe.Writer)
+-	trafficState := proxy.NewTrafficState(account.ID.Bytes())
++	trafficState := proxy.NewTrafficState(account.ID.Bytes(), conn)
+ 	if request.Command == protocol.RequestCommandUDP && (requestAddons.Flow == vless.XRV || (h.cone && request.Port != 53 && request.Port != 443)) {
+ 		request.Command = protocol.RequestCommandMux
+ 		request.Address = net.DomainAddress("v1.mux.cool")
+diff --git a/transport/internet/reality/reality.go b/transport/internet/reality/reality.go
+index 8c77e79..b82d09e 100644
+--- a/transport/internet/reality/reality.go
++++ b/transport/internet/reality/reality.go
+@@ -22,6 +22,7 @@ import (
+ 	"regexp"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 	"unsafe"
+ 
+@@ -43,6 +44,18 @@ func aesgcmPreferred(ciphers []uint16) bool
+ 
+ type Conn struct {
+ 	*reality.Conn
++	suppressCloseNotify atomic.Bool
++}
++
++func (c *Conn) SuppressCloseNotify() {
++	c.suppressCloseNotify.Store(true)
++}
++
++func (c *Conn) Close() error {
++	if c.suppressCloseNotify.Load() {
++		return c.Conn.NetConn().Close()
++	}
++	return c.Conn.Close()
+ }
+ 
+ func (c *Conn) HandshakeAddress() net.Address {
+@@ -63,9 +76,21 @@ func Server(c net.Conn, config *reality.Config) (net.Conn, error) {
+ 
+ type UConn struct {
+ 	*utls.UConn
+-	ServerName string
+-	AuthKey    []byte
+-	Verified   bool
++	ServerName          string
++	AuthKey             []byte
++	Verified            bool
++	suppressCloseNotify atomic.Bool
++}
++
++func (c *UConn) SuppressCloseNotify() {
++	c.suppressCloseNotify.Store(true)
++}
++
++func (c *UConn) Close() error {
++	if c.suppressCloseNotify.Load() {
++		return c.NetConn().Close()
++	}
++	return c.UConn.Close()
+ }
+ 
+ func (c *UConn) HandshakeAddress() net.Address {
+diff --git a/transport/internet/tls/tls.go b/transport/internet/tls/tls.go
+index 25889cb..b559c46 100644
+--- a/transport/internet/tls/tls.go
++++ b/transport/internet/tls/tls.go
+@@ -5,6 +5,7 @@ import (
+ 	"crypto/rand"
+ 	"crypto/tls"
+ 	"math/big"
++	"sync/atomic"
+ 	"time"
+ 
+ 	utls "github.com/refraction-networking/utls"
+@@ -26,11 +27,19 @@ var _ Interface = (*Conn)(nil)
+ 
+ type Conn struct {
+ 	*tls.Conn
++	suppressCloseNotify atomic.Bool
+ }
+ 
+ const tlsCloseTimeout = 250 * time.Millisecond
+ 
++func (c *Conn) SuppressCloseNotify() {
++	c.suppressCloseNotify.Store(true)
++}
++
+ func (c *Conn) Close() error {
++	if c.suppressCloseNotify.Load() {
++		return c.Conn.NetConn().Close()
++	}
+ 	timer := time.AfterFunc(tlsCloseTimeout, func() {
+ 		c.Conn.NetConn().Close()
+ 	})
+@@ -75,11 +84,19 @@ func Server(c net.Conn, config *tls.Config) net.Conn {
+ 
+ type UConn struct {
+ 	*utls.UConn
++	suppressCloseNotify atomic.Bool
+ }
+ 
+ var _ Interface = (*UConn)(nil)
+ 
++func (c *UConn) SuppressCloseNotify() {
++	c.suppressCloseNotify.Store(true)
++}
++
+ func (c *UConn) Close() error {
++	if c.suppressCloseNotify.Load() {
++		return c.Conn.NetConn().Close()
++	}
+ 	timer := time.AfterFunc(tlsCloseTimeout, func() {
+ 		c.Conn.NetConn().Close()
+ 	})
