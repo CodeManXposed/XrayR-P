@@ -237,6 +237,65 @@ check_status() {
     return 1
 }
 
+service_property() {
+    local property="$1"
+    systemctl show XrayR -p "${property}" --value 2>/dev/null | tr -d '[:space:]'
+}
+
+wait_for_stable_service() {
+    local startup_grace="${XRAYR_STARTUP_GRACE_SECONDS:-10}"
+    local stability_window="${XRAYR_STABILITY_SECONDS:-60}"
+    local initial_pid=""
+    local initial_restarts=""
+    local current_pid=""
+    local current_restarts=""
+    local elapsed=0
+
+    echo -e "等待 XrayR 启动并观察 ${stability_window} 秒稳定性..."
+    while (( elapsed < startup_grace )); do
+        if check_status; then
+            current_pid=$(service_property MainPID)
+            current_restarts=$(service_property NRestarts)
+            current_restarts=${current_restarts:-0}
+            if [[ "${current_pid}" =~ ^[1-9][0-9]*$ ]]; then
+                initial_pid="${current_pid}"
+                initial_restarts="${current_restarts}"
+                break
+            fi
+        fi
+        sleep 1
+        ((elapsed += 1))
+    done
+
+    if [[ -z "${initial_pid}" ]]; then
+        echo -e "${red}XrayR 未能在 ${startup_grace} 秒内稳定启动。${plain}"
+        return 1
+    fi
+    if [[ "${initial_restarts}" != "0" ]]; then
+        echo -e "${red}XrayR 启动阶段已经发生 ${initial_restarts} 次自动重启。${plain}"
+        return 1
+    fi
+
+    elapsed=0
+    while (( elapsed < stability_window )); do
+        sleep 1
+        ((elapsed += 1))
+        if ! check_status; then
+            echo -e "${red}XrayR 在稳定性观察期间退出。${plain}"
+            return 1
+        fi
+        current_pid=$(service_property MainPID)
+        current_restarts=$(service_property NRestarts)
+        current_restarts=${current_restarts:-0}
+        if [[ "${current_pid}" != "${initial_pid}" || "${current_restarts}" != "${initial_restarts}" ]]; then
+            echo -e "${red}XrayR 在稳定性观察期间发生进程重启。${plain}"
+            return 1
+        fi
+    done
+
+    return 0
+}
+
 cleanup_stage() {
     local stage_dir="$1"
     case "${stage_dir}" in
@@ -331,20 +390,19 @@ install_XrayR() {
     install_service
 
     if [[ "${had_config}" == "1" ]]; then
-        systemctl restart XrayR >/dev/null 2>&1 || true
-        sleep 2
-        if ! check_status; then
-            echo -e "${red}新版 XrayR 启动失败。${plain}"
+        systemctl start XrayR >/dev/null 2>&1 || true
+        if ! wait_for_stable_service; then
+            echo -e "${red}新版 XrayR 未通过启动稳定性检查。${plain}"
             if [[ -f "${backup_binary}" ]]; then
                 echo -e "${yellow}正在回滚到上一个可用版本。${plain}"
                 mv -f "${backup_binary}" "${target_binary}"
-                systemctl restart XrayR >/dev/null 2>&1 || true
+                systemctl stop XrayR >/dev/null 2>&1 || true
+                systemctl start XrayR >/dev/null 2>&1 || true
             fi
             cd "${cur_dir}" || true
             echo -e "${red}更新已回滚，请执行 XrayR log 查看新版启动失败原因。${plain}"
             exit 1
         fi
-        rm -f "${backup_binary}"
     else
         echo -e "${yellow}首次安装已写入示例配置，请先编辑 /etc/XrayR/config.yml，然后执行 XrayR start。${plain}"
         rm -f "${backup_binary}"
@@ -356,6 +414,9 @@ install_XrayR() {
         echo -e "运行状态: ${yellow}等待完成首次配置${plain}"
     else
         echo -e "运行状态: ${green}正常${plain}"
+        if [[ -f "${backup_binary}" ]]; then
+            echo -e "上一个二进制已保留: ${yellow}${backup_binary}${plain}"
+        fi
     fi
 
     cd "${cur_dir}" || exit 0

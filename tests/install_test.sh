@@ -46,4 +46,29 @@ fi
 [[ "$(normalize_version "0.9.8")" == "v0.9.8" ]]
 [[ "$(normalize_version "v0.9.8")" == "v0.9.8" ]]
 
+check_status() {
+    return 0
+}
+
+service_property() {
+    case "$1" in
+        MainPID) echo 12345 ;;
+        NRestarts) echo 0 ;;
+    esac
+}
+
+XRAYR_STARTUP_GRACE_SECONDS=1 XRAYR_STABILITY_SECONDS=0 wait_for_stable_service
+
+service_property() {
+    case "$1" in
+        MainPID) echo 12345 ;;
+        NRestarts) echo 1 ;;
+    esac
+}
+
+if XRAYR_STARTUP_GRACE_SECONDS=1 XRAYR_STABILITY_SECONDS=0 wait_for_stable_service; then
+    echo "wait_for_stable_service accepted an already-restarted process" >&2
+    exit 1
+fi
+
 echo "install.sh tests passed"

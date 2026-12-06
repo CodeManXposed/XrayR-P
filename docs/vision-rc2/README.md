@@ -1,0 +1,33 @@
+# XrayR 0.9.6 Vision + QUIC RC2
+
+这是面向现有 `VLESS + REALITY + xtls-rprx-vision` 节点的 Linux amd64 预发行候选版。
+
+## 一键安装或升级
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-vision-rc2.sh | sudo bash
+```
+
+- 固定安装 `v0.9.6-vision-quic-rc2`，不会跟随 `latest`。
+- 已有 `/etc/XrayR/config.yml` 原样保留，所以原节点端口（例如 `10030`）仍由原配置决定。
+- 更新前保留当前二进制；新进程连续观察 60 秒，期间退出或自动重启会立即回滚。
+- 成功后仍保留 `/usr/local/XrayR/XrayR.previous`，方便人工回退。
+- 仅支持 Linux amd64。
+
+## 组成
+
+- XrayR：metamoss `v0.9.6`，commit `074d44ce3c26de408fad9e667322ce2d2acc1a71`
+- Xray-core：`v1.251015.0`，commit `b69a376aa1b61ad94c9c05b2c2cd263567b8cc23`
+- Vision 修复：移植上游 [#6834](https://github.com/XTLS/Xray-core/pull/6834)，并加入 [#7305](https://github.com/XTLS/Xray-core/pull/7305) 指出的“最后一次 Direct 写入”时序修复
+- QUIC：该 core 基线已经包含旧版 `SniffQUIC` 越界崩溃的容量检查
+
+XrayR 业务源码没有修改；补丁仅作用于隔离检出的 Xray-core 源码。
+
+## 验证范围
+
+- Xray-core QUIC 嗅探测试通过。
+- Vision 最后一次 Direct 写入回归测试用 Go 1.25.3 连续运行 3 轮通过。
+- 删除提前抑制修复后，同一测试稳定多出 24 字节外层 TLS 记录，并在无源站 `close_notify` 时复现 `bad record MAC`。
+- Linux amd64 为静态链接、剥离符号的 ELF；本地同时构建并运行了 Darwin arm64 兼容验证版。
+
+这些结果证明已覆盖本次观察到的 XrayR 进程崩溃和 Vision 收尾 MAC 错误，不等于承诺所有网络丢包、GFW 干扰或真实 Antigravity 50–65 秒断流都已消失。生产替换前仍应先在独立实验节点跑真实会话。

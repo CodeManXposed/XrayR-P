@@ -1,0 +1,388 @@
+/Users/messijobshuang/.zshenv:.:1: no such file or directory: /tmp/apw-rust-toolchain-20261021/cargo/env
+diff --git a/proxy/proxy.go b/proxy/proxy.go
+index f759fdc..71aff54 100644
+--- a/proxy/proxy.go
++++ b/proxy/proxy.go
+@@ -276,6 +276,7 @@ func (w *VisionReader) ReadMultiBuffer() (buf.MultiBuffer, error) {
+ 				w.ob.CanSpliceCopy = 1
+ 			}
+ 		}
++		SuppressOuterCloseNotify(w.conn)
+ 		readerConn, readCounter, _ := UnwrapRawConn(w.conn)
+ 		w.directReadCounter = readCounter
+ 		w.Reader = buf.NewReader(readerConn)
+@@ -332,6 +333,7 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
+ 				w.ob.CanSpliceCopy = 1
+ 			}
+ 		}
++		SuppressOuterCloseNotify(w.conn)
+ 		rawConn, _, writerCounter := UnwrapRawConn(w.conn)
+ 		w.Writer = buf.NewWriter(rawConn)
+ 		w.directWriteCounter = writerCounter
+@@ -356,6 +358,8 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
+ 			if w.trafficState.IsTLS && b.Len() >= 6 && bytes.Equal(TlsApplicationDataStart, b.BytesTo(3)) {
+ 				if w.trafficState.EnableXtls {
+ 					*switchToDirectCopy = true
++					// This may be the last write, so suppress close_notify before sending Direct.
++					SuppressOuterCloseNotify(w.conn)
+ 				}
+ 				var command byte = CommandPaddingContinue
+ 				if i == len(mb)-1 {
+@@ -598,6 +602,19 @@ func XtlsFilterTls(buffer buf.MultiBuffer, trafficState *TrafficState, ctx conte
+ 	}
+ }
+ 
++type CloseNotifySuppressor interface {
++	SuppressCloseNotify()
++}
++
++// Close our local TLS conn instance might send a incorrect close_notify alert
++// if the XTLS direct copy mode is enabled and cause TLS BAD_RECORD_MAC on users' browser
++// Close the underlying connection directly to avoid this issue.
++func SuppressOuterCloseNotify(conn net.Conn) {
++	if suppressor, ok := stat.TryUnwrapStatsConn(conn).(CloseNotifySuppressor); ok {
++		suppressor.SuppressCloseNotify()
++	}
++}
++
+ // UnwrapRawConn support unwrap encryption, stats, tls, utls, reality, proxyproto, uds-wrapper conn and get raw tcp/uds conn from it
+ func UnwrapRawConn(conn net.Conn) (net.Conn, stats.Counter, stats.Counter) {
+ 	var readCounter, writerCounter stats.Counter
+diff --git a/testing/scenarios/vless_test.go b/testing/scenarios/vless_test.go
+index b699f49..0ef3113 100644
+--- a/testing/scenarios/vless_test.go
++++ b/testing/scenarios/vless_test.go
+@@ -1,8 +1,12 @@
+ package scenarios
+ 
+ import (
++	"bytes"
++	gotls "crypto/tls"
+ 	"encoding/base64"
+ 	"encoding/hex"
++	"fmt"
++	"io"
+ 	"testing"
+ 	"time"
+ 
+@@ -97,7 +101,7 @@ func TestVless(t *testing.T) {
+ 					Vnext: &protocol.ServerEndpoint{
+ 						Address: net.NewIPOrDomain(net.LocalHostIP),
+ 						Port:    uint32(serverPort),
+-						User:    &protocol.User{
++						User: &protocol.User{
+ 							Account: serial.ToTypedMessage(&vless.Account{
+ 								Id: userID.String(),
+ 							}),
+@@ -198,7 +202,7 @@ func TestVlessTls(t *testing.T) {
+ 					Vnext: &protocol.ServerEndpoint{
+ 						Address: net.NewIPOrDomain(net.LocalHostIP),
+ 						Port:    uint32(serverPort),
+-						User:    &protocol.User{
++						User: &protocol.User{
+ 							Account: serial.ToTypedMessage(&vless.Account{
+ 								Id: userID.String(),
+ 							}),
+@@ -317,7 +321,7 @@ func TestVlessXtlsVision(t *testing.T) {
+ 					Vnext: &protocol.ServerEndpoint{
+ 						Address: net.NewIPOrDomain(net.LocalHostIP),
+ 						Port:    uint32(serverPort),
+-						User:    &protocol.User{
++						User: &protocol.User{
+ 							Account: serial.ToTypedMessage(&vless.Account{
+ 								Id:   userID.String(),
+ 								Flow: vless.XRV,
+@@ -447,7 +451,7 @@ func TestVlessXtlsVisionReality(t *testing.T) {
+ 					Vnext: &protocol.ServerEndpoint{
+ 						Address: net.NewIPOrDomain(net.LocalHostIP),
+ 						Port:    uint32(serverPort),
+-						User:    &protocol.User{
++						User: &protocol.User{
+ 							Account: serial.ToTypedMessage(&vless.Account{
+ 								Id:   userID.String(),
+ 								Flow: vless.XRV,
+@@ -493,3 +497,156 @@ func TestVlessXtlsVisionReality(t *testing.T) {
+ 		t.Error(err)
+ 	}
+ }
++
++// tapConn keeps a copy of what passes through a connection. Once hold is set,
++// writes wait for Close and leave in one piece.
++type tapConn struct {
++	net.Conn
++	read, written, held bytes.Buffer
++	hold                bool
++}
++
++func (c *tapConn) Read(b []byte) (int, error) {
++	n, err := c.Conn.Read(b)
++	c.read.Write(b[:n])
++	return n, err
++}
++
++func (c *tapConn) Write(b []byte) (int, error) {
++	c.written.Write(b)
++	if c.hold {
++		return c.held.Write(b)
++	}
++	return c.Conn.Write(b)
++}
++
++func (c *tapConn) Close() error {
++	if c.held.Len() > 0 {
++		c.Conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
++		_, _ = c.Conn.Write(c.held.Bytes())
++	}
++	return c.Conn.Close()
++}
++
++// The target answers and closes in one TCP write, so the server sends Direct
++// in its last block. The application must read exactly what the target wrote.
++func TestVlessXtlsVisionDirectInLastBlock(t *testing.T) {
++	ct := cert.MustGenerate(nil, cert.CommonName("localhost"))
++	certPEM, keyPEM := ct.ToPEM()
++	pair, err := gotls.X509KeyPair(certPEM, keyPEM)
++	common.Must(err)
++
++	for _, closeNotify := range []bool{false, true} {
++		t.Run(fmt.Sprint("closeNotify=", closeNotify), func(t *testing.T) {
++			listener, err := net.Listen("tcp", "127.0.0.1:0")
++			common.Must(err)
++			defer listener.Close()
++
++			wrote := make(chan []byte, 1)
++			go func() {
++				conn, acceptErr := listener.Accept()
++				if acceptErr != nil {
++					return
++				}
++				_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
++				tap := &tapConn{Conn: conn}
++				target := gotls.Server(tap, &gotls.Config{
++					Certificates:           []gotls.Certificate{pair},
++					MinVersion:             gotls.VersionTLS13,
++					SessionTicketsDisabled: true,
++				})
++				if target.Handshake() == nil {
++					tap.hold = true
++					_, _ = target.Write(make([]byte, 600))
++				}
++				if closeNotify {
++					_ = target.Close()
++				} else {
++					_ = tap.Close()
++				}
++				wrote <- append([]byte(nil), tap.written.Bytes()...)
++			}()
++
++			dest := net.TCPDestination(net.LocalHostIP, net.Port(listener.Addr().(*net.TCPAddr).Port))
++			userID := protocol.NewID(uuid.New())
++			user := &protocol.User{Account: serial.ToTypedMessage(&vless.Account{Id: userID.String(), Flow: vless.XRV})}
++
++			serverPort := tcp.PickPort()
++			serverConfig := &core.Config{
++				Inbound: []*core.InboundHandlerConfig{{
++					ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
++						PortList: &net.PortList{Range: []*net.PortRange{net.SinglePortRange(serverPort)}},
++						Listen:   net.NewIPOrDomain(net.LocalHostIP),
++						StreamSettings: &internet.StreamConfig{
++							ProtocolName: "tcp",
++							SecurityType: serial.GetMessageType(&tls.Config{}),
++							SecuritySettings: []*serial.TypedMessage{serial.ToTypedMessage(&tls.Config{
++								Certificate: []*tls.Certificate{tls.ParseCertificate(ct)},
++							})},
++						},
++					}),
++					ProxySettings: serial.ToTypedMessage(&inbound.Config{Clients: []*protocol.User{user}}),
++				}},
++				Outbound: []*core.OutboundHandlerConfig{{
++					ProxySettings: serial.ToTypedMessage(&freedom.Config{}),
++				}},
++			}
++
++			clientPort := tcp.PickPort()
++			clientConfig := &core.Config{
++				Inbound: []*core.InboundHandlerConfig{{
++					ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
++						PortList: &net.PortList{Range: []*net.PortRange{net.SinglePortRange(clientPort)}},
++						Listen:   net.NewIPOrDomain(net.LocalHostIP),
++					}),
++					ProxySettings: serial.ToTypedMessage(&dokodemo.Config{
++						Address:  net.NewIPOrDomain(dest.Address),
++						Port:     uint32(dest.Port),
++						Networks: []net.Network{net.Network_TCP},
++					}),
++				}},
++				Outbound: []*core.OutboundHandlerConfig{{
++					ProxySettings: serial.ToTypedMessage(&outbound.Config{Vnext: &protocol.ServerEndpoint{
++						Address: net.NewIPOrDomain(net.LocalHostIP),
++						Port:    uint32(serverPort),
++						User:    user,
++					}}),
++					SenderSettings: serial.ToTypedMessage(&proxyman.SenderConfig{
++						StreamSettings: &internet.StreamConfig{
++							ProtocolName: "tcp",
++							TransportSettings: []*internet.TransportConfig{{
++								ProtocolName: "tcp",
++								Settings:     serial.ToTypedMessage(&transtcp.Config{}),
++							}},
++							SecurityType: serial.GetMessageType(&tls.Config{}),
++							SecuritySettings: []*serial.TypedMessage{serial.ToTypedMessage(&tls.Config{
++								AllowInsecure: true,
++							})},
++						},
++					}),
++				}},
++			}
++
++			servers, err := InitializeServerConfigs(serverConfig, clientConfig)
++			common.Must(err)
++			defer CloseAllServers(servers)
++
++			conn, err := net.Dial("tcp", "127.0.0.1:"+clientPort.String())
++			common.Must(err)
++			_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
++			app := &tapConn{Conn: conn}
++			defer app.Close()
++			_, tlsErr := io.ReadAll(gotls.Client(app, &gotls.Config{InsecureSkipVerify: true}))
++			_, copyErr := io.Copy(io.Discard, app)
++
++			select {
++			case want := <-wrote:
++				if got := app.read.Bytes(); !bytes.Equal(got, want) || tlsErr != nil || copyErr != nil {
++					t.Errorf("read %d bytes, target wrote %d; TLS: %v; tail: %v", len(got), len(want), tlsErr, copyErr)
++				}
++			case <-time.After(10 * time.Second):
++				t.Error("target did not finish")
++			}
++		})
++	}
++}
+diff --git a/transport/internet/reality/reality.go b/transport/internet/reality/reality.go
+index 8cb5934..31c34a9 100644
+--- a/transport/internet/reality/reality.go
++++ b/transport/internet/reality/reality.go
+@@ -18,6 +18,7 @@ import (
+ 	"regexp"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 	"unsafe"
+ 
+@@ -35,6 +36,18 @@ import (
+ 
+ type Conn struct {
+ 	*reality.Conn
++	suppressCloseNotify atomic.Bool
++}
++
++func (c *Conn) SuppressCloseNotify() {
++	c.suppressCloseNotify.Store(true)
++}
++
++func (c *Conn) Close() error {
++	if c.suppressCloseNotify.Load() {
++		return c.Conn.NetConn().Close()
++	}
++	return c.Conn.Close()
+ }
+ 
+ func (c *Conn) HandshakeAddress() net.Address {
+@@ -55,10 +68,22 @@ func Server(c net.Conn, config *reality.Config) (net.Conn, error) {
+ 
+ type UConn struct {
+ 	*utls.UConn
+-	Config     *Config
+-	ServerName string
+-	AuthKey    []byte
+-	Verified   bool
++	Config              *Config
++	ServerName          string
++	AuthKey             []byte
++	Verified            bool
++	suppressCloseNotify atomic.Bool
++}
++
++func (c *UConn) SuppressCloseNotify() {
++	c.suppressCloseNotify.Store(true)
++}
++
++func (c *UConn) Close() error {
++	if c.suppressCloseNotify.Load() {
++		return c.NetConn().Close()
++	}
++	return c.UConn.Close()
+ }
+ 
+ func (c *UConn) HandshakeAddress() net.Address {
+diff --git a/transport/internet/stat/connection.go b/transport/internet/stat/connection.go
+index 6921943..b039b29 100644
+--- a/transport/internet/stat/connection.go
++++ b/transport/internet/stat/connection.go
+@@ -32,3 +32,13 @@ func (c *CounterConnection) Write(b []byte) (int, error) {
+ 	}
+ 	return nBytes, err
+ }
++
++func TryUnwrapStatsConn(conn net.Conn) net.Conn {
++	if conn == nil {
++		return conn
++	}
++	if conn, ok := conn.(*CounterConnection); ok {
++		return conn.Connection
++	}
++	return conn
++}
+diff --git a/transport/internet/tls/tls.go b/transport/internet/tls/tls.go
+index 20b9716..948a1ae 100644
+--- a/transport/internet/tls/tls.go
++++ b/transport/internet/tls/tls.go
+@@ -5,6 +5,7 @@ import (
+ 	"crypto/rand"
+ 	"crypto/tls"
+ 	"math/big"
++	"sync/atomic"
+ 	"time"
+ 
+ 	utls "github.com/refraction-networking/utls"
+@@ -25,11 +26,19 @@ var _ Interface = (*Conn)(nil)
+ 
+ type Conn struct {
+ 	*tls.Conn
++	suppressCloseNotify atomic.Bool
+ }
+ 
+ const tlsCloseTimeout = 250 * time.Millisecond
+ 
++func (c *Conn) SuppressCloseNotify() {
++	c.suppressCloseNotify.Store(true)
++}
++
+ func (c *Conn) Close() error {
++	if c.suppressCloseNotify.Load() {
++		return c.Conn.NetConn().Close()
++	}
+ 	timer := time.AfterFunc(tlsCloseTimeout, func() {
+ 		c.Conn.NetConn().Close()
+ 	})
+@@ -70,11 +79,19 @@ func Server(c net.Conn, config *tls.Config) net.Conn {
+ 
+ type UConn struct {
+ 	*utls.UConn
++	suppressCloseNotify atomic.Bool
+ }
+ 
+ var _ Interface = (*UConn)(nil)
+ 
++func (c *UConn) SuppressCloseNotify() {
++	c.suppressCloseNotify.Store(true)
++}
++
+ func (c *UConn) Close() error {
++	if c.suppressCloseNotify.Load() {
++		return c.Conn.NetConn().Close()
++	}
+ 	timer := time.AfterFunc(tlsCloseTimeout, func() {
+ 		c.Conn.NetConn().Close()
+ 	})

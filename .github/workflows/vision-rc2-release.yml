@@ -1,0 +1,83 @@
+name: Build Vision QUIC RC2
+
+on:
+  push:
+    tags:
+      - "v0.9.6-vision-quic-rc2"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: 0
+      GOOS: linux
+      GOARCH: amd64
+      GOTOOLCHAIN: go1.25.3
+    steps:
+      - name: Check out release metadata
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: 1.25.3
+          check-latest: false
+
+      - name: Check out pinned upstream sources
+        run: |
+          git clone --depth 1 --branch v0.9.6 https://github.com/metamoss/XrayR.git src/xrayr
+          git clone --depth 1 --branch v1.251015.0 https://github.com/XTLS/Xray-core.git src/xray-core
+          test "$(git -C src/xrayr rev-parse HEAD)" = "074d44ce3c26de408fad9e667322ce2d2acc1a71"
+          test "$(git -C src/xray-core rev-parse HEAD)" = "b69a376aa1b61ad94c9c05b2c2cd263567b8cc23"
+          git -C src/xray-core apply --check "$GITHUB_WORKSPACE/docs/vision-rc2/xray-core.patch"
+          git -C src/xray-core apply "$GITHUB_WORKSPACE/docs/vision-rc2/xray-core.patch"
+          go work init ./src/xrayr ./src/xray-core
+
+      - name: Run focused regression tests
+        run: |
+          cd src/xray-core
+          go test ./common/protocol/quic
+          go test ./testing/scenarios -run '^TestVlessXtlsVisionDirectInLastBlock$' -count=3 -timeout=180s
+          go test ./proxy ./proxy/vless/encoding ./proxy/vless/inbound ./proxy/vless/outbound ./transport/internet/reality ./transport/internet/stat
+
+      - name: Build Linux amd64
+        run: |
+          mkdir -p build_assets
+          cd src/xrayr
+          go build -buildvcs=false -trimpath -ldflags "-s -w -buildid=" -o "$GITHUB_WORKSPACE/build_assets/XrayR" .
+          "$GITHUB_WORKSPACE/build_assets/XrayR" version
+
+      - name: Create deterministic release archive
+        run: |
+          cp src/xrayr/README.md build_assets/README.md
+          cp src/xrayr/LICENSE build_assets/LICENSE
+          cp src/xrayr/release/config/config.yml.example build_assets/config.yml
+          cp src/xrayr/release/config/dns.json build_assets/dns.json
+          cp src/xrayr/release/config/route.json build_assets/route.json
+          cp src/xrayr/release/config/custom_outbound.json build_assets/custom_outbound.json
+          cp src/xrayr/release/config/custom_inbound.json build_assets/custom_inbound.json
+          cp src/xrayr/release/config/rulelist build_assets/rulelist
+          cp src/xrayr/release/config/geoip.dat build_assets/geoip.dat
+          cp src/xrayr/release/config/geosite.dat build_assets/geosite.dat
+          find build_assets -type f -exec touch -t 202601010000 {} +
+          cd build_assets
+          find . -type f -print | LC_ALL=C sort | zip -X -9 "$GITHUB_WORKSPACE/XrayR-linux-64.zip" -@
+          cd "$GITHUB_WORKSPACE"
+          {
+            echo "SHA256= $(openssl dgst -sha256 XrayR-linux-64.zip | awk '{print $NF}')"
+            echo "SHA512= $(openssl dgst -sha512 XrayR-linux-64.zip | awk '{print $NF}')"
+          } >XrayR-linux-64.zip.dgst
+
+      - name: Publish prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: true
+          name: XrayR 0.9.6 Vision + QUIC RC2
+          body_path: docs/vision-rc2/RELEASE.md
+          files: |
+            XrayR-linux-64.zip
+            XrayR-linux-64.zip.dgst
+            docs/vision-rc2/xray-core.patch
