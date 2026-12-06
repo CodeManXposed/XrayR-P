@@ -31,3 +31,10 @@ XrayR 业务源码没有修改；补丁仅作用于隔离检出的 Xray-core 源
 - Linux amd64 为静态链接、剥离符号的 ELF；本地同时构建并运行了 Darwin arm64 兼容验证版。
 
 这些结果证明已覆盖本次观察到的 XrayR 进程崩溃和 Vision 收尾 MAC 错误，不等于承诺所有网络丢包、GFW 干扰或真实 Antigravity 50–65 秒断流都已消失。生产替换前仍应先在独立实验节点跑真实会话。
+
+## 校验
+
+- Linux amd64 二进制 SHA256：`3a427e1701436520da8781c41c8e375b6890ce494226717478b1bdfb3aaf7658`
+- 发布 ZIP SHA256：`f2743ece4ef5ac475aaf33607ea5c7a30bd239f81a4bebe158c82d77c7015b41`
+- 固定版本安装器 SHA256：`ba9fe5b563331a1619097198cb6970221b422d6f0fb9b3ebe897556cdceb8ceb`
+- Xray-core 补丁 SHA256：`bed6deb0f9278e94e3cd8b56bda80cba8ac03ebca642599977a311cd6f05928a`

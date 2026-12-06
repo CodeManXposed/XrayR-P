@@ -81,6 +81,16 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/i
 
 安装脚本默认优先下载本仓库 Release，旧源仅作为备用下载源。
 
+### Vision + QUIC RC2 候选版
+
+已有 VLESS + REALITY + Vision 节点可使用固定候选版本：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-vision-rc2.sh | sudo bash
+```
+
+它保留现有 `/etc/XrayR/config.yml`，连续观察新进程 60 秒，异常时自动回滚。详情见 [RC2 说明](docs/vision-rc2/README.md)。
+
 安装后可使用数字菜单：
 
 ```
