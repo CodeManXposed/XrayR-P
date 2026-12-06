@@ -11,6 +11,16 @@ XrayR-2026 keeps the XrayR v0.9.6 panel and configuration layer, while replacing
 
 The binary stays named `XrayR`. Existing systemd units and `/etc/XrayR/config.yml` therefore keep working without path changes.
 
+## One-click installer
+
+Linux amd64 only:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-xrayr-2026.sh | bash
+```
+
+The wrapper pins both the tagged installer and release ZIP by SHA256. It does not track `latest`.
+
 ## Compatibility scope
 
 The release gate includes the legacy XrayR YAML shape and a `NewV2board` VLESS TCP + REALITY + `xtls-rprx-vision` inbound on port 10030. The installer preserves the existing `/etc/XrayR/config.yml` byte for byte, watches the service for 60 seconds, and restores the prior binary if startup fails.

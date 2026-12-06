@@ -12,3 +12,9 @@ Highlights:
 - installs through a pinned SHA256 wrapper with 60-second process-stability checking and automatic binary rollback.
 
 Known compatibility boundary: Shadowsocks `none`/`plain` and the old core IV-check switch were removed upstream. Raw custom Xray JSON using deleted fields may require migration. This RC has passed local regression and compile gates but still requires an isolated real-route soak before production.
+
+After the release workflow succeeds, install the pinned Linux amd64 build with:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-xrayr-2026.sh | bash
+```
