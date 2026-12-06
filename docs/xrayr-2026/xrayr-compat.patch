@@ -1,0 +1,312 @@
+diff --git a/app/mydispatcher/default.go b/app/mydispatcher/default.go
+index be5a625..042c185 100644
+--- a/app/mydispatcher/default.go
++++ b/app/mydispatcher/default.go
+@@ -204,7 +204,7 @@ func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *tran
+ 		p := d.policy.ForLevel(user.Level)
+ 		if p.Stats.UserUplink {
+ 			name := "user>>>" + user.Email + ">>>traffic>>>uplink"
+-			if c, _ := stats.GetOrRegisterCounter(d.stats, name); c != nil {
++			if c, _ := d.stats.GetOrRegisterCounter(name); c != nil {
+ 				inboundLink.Writer = &SizeStatWriter{
+ 					Counter: c,
+ 					Writer:  inboundLink.Writer,
+@@ -213,7 +213,7 @@ func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *tran
+ 		}
+ 		if p.Stats.UserDownlink {
+ 			name := "user>>>" + user.Email + ">>>traffic>>>downlink"
+-			if c, _ := stats.GetOrRegisterCounter(d.stats, name); c != nil {
++			if c, _ := d.stats.GetOrRegisterCounter(name); c != nil {
+ 				outboundLink.Writer = &SizeStatWriter{
+ 					Counter: c,
+ 					Writer:  outboundLink.Writer,
+@@ -227,10 +227,14 @@ func (d *DefaultDispatcher) getLink(ctx context.Context) (*transport.Link, *tran
+ 
+ func (d *DefaultDispatcher) shouldOverride(ctx context.Context, result SniffResult, request session.SniffingRequest, destination net.Destination) bool {
+ 	domain := result.Domain()
+-	for _, d := range request.ExcludeForDomain {
+-		if strings.ToLower(domain) == d {
+-			return false
+-		}
++	if domain == "" {
++		return false
++	}
++	if request.ExcludeForDomain != nil && request.ExcludeForDomain.MatchAny(strings.ToLower(domain)) {
++		return false
++	}
++	if request.ExcludeForIP != nil && destination.Address.Family().IsIP() && request.ExcludeForIP.Match(destination.Address.IP()) {
++		return false
+ 	}
+ 	protocolString := result.Protocol()
+ 	if resComp, ok := result.(SnifferResultComposite); ok {
+diff --git a/app/mydispatcher/fakednssniffer.go b/app/mydispatcher/fakednssniffer.go
+index b268322..b98f1bd 100644
+--- a/app/mydispatcher/fakednssniffer.go
++++ b/app/mydispatcher/fakednssniffer.go
+@@ -23,7 +23,7 @@ func newFakeDNSSniffer(ctx context.Context) (protocolSnifferWithMetadata, error)
+ 	}
+ 
+ 	if fakeDNSEngine == nil {
+-		errNotInit := newError("FakeDNSEngine is not initialized, but such a sniffer is used").AtError()
++		errNotInit := newError("FakeDNSEngine is not initialized, but such a sniffer is used")
+ 		return protocolSnifferWithMetadata{}, errNotInit
+ 	}
+ 	return protocolSnifferWithMetadata{protocolSniffer: func(ctx context.Context, bytes []byte) (SniffResult, error) {
+diff --git a/cmd/distro/all/all.go b/cmd/distro/all/all.go
+index e4e5d40..f09d110 100644
+--- a/cmd/distro/all/all.go
++++ b/cmd/distro/all/all.go
+@@ -55,11 +55,6 @@ import (
+ 	// Transport headers
+ 	_ "github.com/xtls/xray-core/transport/internet/headers/http"
+ 	_ "github.com/xtls/xray-core/transport/internet/headers/noop"
+-	_ "github.com/xtls/xray-core/transport/internet/headers/srtp"
+-	_ "github.com/xtls/xray-core/transport/internet/headers/tls"
+-	_ "github.com/xtls/xray-core/transport/internet/headers/utp"
+-	_ "github.com/xtls/xray-core/transport/internet/headers/wechat"
+-	_ "github.com/xtls/xray-core/transport/internet/headers/wireguard"
+ 
+ 	// JSON & TOML & YAML
+ 	_ "github.com/xtls/xray-core/main/json"
+diff --git a/cmd/version.go b/cmd/version.go
+index ece2004..cc52a4a 100644
+--- a/cmd/version.go
++++ b/cmd/version.go
+@@ -7,9 +7,9 @@ import (
+ )
+ 
+ var (
+-	version  = "0.9.6"
+-	codename = "XrayR"
+-	intro    = "A Xray backend that supports many panels"
++	version  = "26.11.9-rc1"
++	codename = "XrayR-2026"
++	intro    = "XrayR 0.9.6 with Xray-core v26.11.9"
+ )
+ 
+ func init() {
+diff --git a/common/serverstatus/serverstatus.go b/common/serverstatus/serverstatus.go
+index aa8f36b..4737f4a 100644
+--- a/common/serverstatus/serverstatus.go
++++ b/common/serverstatus/serverstatus.go
+@@ -46,7 +46,7 @@ func GetSystemInfo() (Cpu float64, Mem float64, Disk float64, Uptime uint64, err
+ 	}
+ 
+ 	if errorString != "" {
+-		err = fmt.Errorf(errorString)
++		err = fmt.Errorf("%s", errorString)
+ 	}
+ 
+ 	return Cpu, Mem, Disk, Uptime, err
+diff --git a/service/controller/control.go b/service/controller/control.go
+index efacdd3..93defc3 100644
+--- a/service/controller/control.go
++++ b/service/controller/control.go
+@@ -101,10 +101,10 @@ func (c *Controller) addUsers(users []*protocol.User, tag string) error {
+ 		// Pre-register per-user traffic counters so core can increment them (downlink/uplink)
+ 		uName := "user>>>" + mUser.Email + ">>>traffic>>>uplink"
+ 		dName := "user>>>" + mUser.Email + ">>>traffic>>>downlink"
+-		if _, _ = stats.GetOrRegisterCounter(c.stm, uName); true {
++		if _, _ = c.stm.GetOrRegisterCounter(uName); true {
+ 			// no-op
+ 		}
+-		if _, _ = stats.GetOrRegisterCounter(c.stm, dName); true {
++		if _, _ = c.stm.GetOrRegisterCounter(dName); true {
+ 			// no-op
+ 		}
+ 	}
+diff --git a/service/controller/inboundbuilder.go b/service/controller/inboundbuilder.go
+index 8991ced..ec43555 100644
+--- a/service/controller/inboundbuilder.go
++++ b/service/controller/inboundbuilder.go
+@@ -41,7 +41,7 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
+ 	// SniffingConfig
+ 	sniffingConfig := &conf.SniffingConfig{
+ 		Enabled:      true,
+-		DestOverride: &conf.StringList{"http", "tls", "quic", "fakedns"},
++		DestOverride: conf.StringList{"http", "tls", "quic", "fakedns"},
+ 	}
+ 	if config.DisableSniffing {
+ 		sniffingConfig.Enabled = false
+@@ -119,10 +119,6 @@ func InboundBuilder(config *Config, nodeInfo *api.NodeInfo, tag string) (*core.I
+ 		}
+ 
+ 		proxySetting.NetworkList = &conf.NetworkList{"tcp", "udp"}
+-		proxySetting.IVCheck = true
+-		if config.DisableIVCheck {
+-			proxySetting.IVCheck = false
+-		}
+ 
+ 	case "dokodemo-door":
+ 		protocol = "dokodemo-door"
+diff --git a/service/controller/inboundbuilder_test.go b/service/controller/inboundbuilder_test.go
+index a96bc3a..a25e93b 100644
+--- a/service/controller/inboundbuilder_test.go
++++ b/service/controller/inboundbuilder_test.go
+@@ -35,6 +35,32 @@ func TestBuildV2ray(t *testing.T) {
+ 	}
+ }
+ 
++func TestBuildLegacyVlessRealityVision(t *testing.T) {
++	nodeInfo := &api.NodeInfo{
++		NodeType:          "Vless",
++		NodeID:            6,
++		Port:              10030,
++		TransportProtocol: "tcp",
++		EnableVless:       true,
++		VlessFlow:         "xtls-rprx-vision",
++	}
++	config := &Config{
++		EnableREALITY: true,
++		REALITYConfigs: &REALITYConfig{
++			Show:        false,
++			Dest:        "www.google.com:443",
++			ServerNames: []string{"www.google.com"},
++			PrivateKey:  "aGSYystUbf59_9_6LKRxD27rmSW_-2_nyd9YG_Gwbks",
++			MaxTimeDiff: 0,
++			ShortIds:    []string{"0123456789abcdef"},
++		},
++	}
++
++	if _, err := InboundBuilder(config, nodeInfo, "legacy_vless_reality_vision"); err != nil {
++		t.Fatal(err)
++	}
++}
++
+ func TestBuildTrojan(t *testing.T) {
+ 	nodeInfo := &api.NodeInfo{
+ 		NodeType:          "Trojan",
+@@ -77,6 +103,8 @@ func TestBuildSS(t *testing.T) {
+ 		Host:              "test.test.tk",
+ 		Path:              "v2ray",
+ 		EnableTLS:         false,
++		CypherMethod:      "aes-128-gcm",
++		ServerKey:         "test-password",
+ 	}
+ 	DNSEnv := make(map[string]string)
+ 	DNSEnv["ALICLOUD_ACCESS_KEY"] = "aaa"
+diff --git a/service/controller/userbuilder.go b/service/controller/userbuilder.go
+index 8d517b0..3135e00 100644
+--- a/service/controller/userbuilder.go
++++ b/service/controller/userbuilder.go
+@@ -90,7 +90,7 @@ func (c *Controller) buildSSUser(userInfo *[]api.UserInfo, method string) (users
+ 				Level: 0,
+ 				Email: e,
+ 				Account: serial.ToTypedMessage(&shadowsocks_2022.Account{
+-					Key:   userKey,
++					Key: userKey,
+ 				}),
+ 			}
+ 		} else {
+@@ -123,7 +123,7 @@ func (c *Controller) buildSSPluginUser(userInfo *[]api.UserInfo) (users []*proto
+ 				Level: 0,
+ 				Email: e,
+ 				Account: serial.ToTypedMessage(&shadowsocks_2022.Account{
+-					Key:   userKey,
++					Key: userKey,
+ 				}),
+ 			}
+ 		} else {
+@@ -152,8 +152,6 @@ func cipherFromString(c string) shadowsocks.CipherType {
+ 		return shadowsocks.CipherType_AES_256_GCM
+ 	case "chacha20-poly1305", "aead_chacha20_poly1305", "chacha20-ietf-poly1305":
+ 		return shadowsocks.CipherType_CHACHA20_POLY1305
+-	case "none", "plain":
+-		return shadowsocks.CipherType_NONE
+ 	default:
+ 		return shadowsocks.CipherType_UNKNOWN
+ 	}
+@@ -167,13 +165,13 @@ func (c *Controller) checkShadowsocksPassword(password string, method string) (s
+ 	if strings.Contains(c.panelType, "V2board") {
+ 		var userKey string
+ 		if len(password) < 16 {
+-			return "", newError("shadowsocks2022 key's length must be greater than 16").AtWarning()
++			return "", newError("shadowsocks2022 key's length must be greater than 16")
+ 		}
+ 		if method == "2022-blake3-aes-128-gcm" {
+ 			userKey = password[:16]
+ 		} else {
+ 			if len(password) < 32 {
+-				return "", newError("shadowsocks2022 key's length must be greater than 32").AtWarning()
++				return "", newError("shadowsocks2022 key's length must be greater than 32")
+ 			}
+ 			userKey = password[:32]
+ 		}
+diff --git a/cmd/config_compat_test.go b/cmd/config_compat_test.go
+new file mode 100644
+index 0000000..b274485
+--- /dev/null
++++ b/cmd/config_compat_test.go
+@@ -0,0 +1,72 @@
++package cmd
++
++import (
++	"strings"
++	"testing"
++
++	"github.com/spf13/viper"
++
++	"github.com/XrayR-project/XrayR/panel"
++)
++
++func TestLegacyConfigYAMLCompatibility(t *testing.T) {
++	const legacy = `
++Log:
++  Level: warning
++ConnectionConfig:
++  Handshake: 4
++  ConnIdle: 30
++  UplinkOnly: 2
++  DownlinkOnly: 4
++  BufferSize: 64
++Nodes:
++  - PanelType: NewV2board
++    ApiConfig:
++      ApiHost: https://panel.invalid
++      ApiKey: placeholder
++      NodeID: 6
++      NodeType: Vless
++      EnableVless: true
++      VlessFlow: xtls-rprx-vision
++      Timeout: 30
++    ControllerConfig:
++      ListenIP: 0.0.0.0
++      SendIP: 0.0.0.0
++      UpdatePeriodic: 60
++      DisableSniffing: false
++      DisableIVCheck: false
++      EnableREALITY: true
++      REALITYConfigs:
++        Show: false
++        Dest: www.google.com:443
++        ServerNames:
++          - www.google.com
++        PrivateKey: aGSYystUbf59_9_6LKRxD27rmSW_-2_nyd9YG_Gwbks
++        MaxTimeDiff: 0
++        ShortIds:
++          - 0123456789abcdef
++`
++
++	v := viper.New()
++	v.SetConfigType("yaml")
++	if err := v.ReadConfig(strings.NewReader(legacy)); err != nil {
++		t.Fatal(err)
++	}
++	var got panel.Config
++	if err := v.Unmarshal(&got); err != nil {
++		t.Fatal(err)
++	}
++	if len(got.NodesConfig) != 1 {
++		t.Fatalf("nodes=%d, want 1", len(got.NodesConfig))
++	}
++	node := got.NodesConfig[0]
++	if node.PanelType != "NewV2board" || node.ApiConfig.NodeID != 6 || node.ApiConfig.VlessFlow != "xtls-rprx-vision" {
++		t.Fatalf("legacy API config changed: %+v", node)
++	}
++	if node.ControllerConfig == nil || !node.ControllerConfig.EnableREALITY || node.ControllerConfig.REALITYConfigs == nil {
++		t.Fatalf("legacy REALITY config was not preserved: %+v", node.ControllerConfig)
++	}
++	if node.ControllerConfig.REALITYConfigs.Dest != "www.google.com:443" || len(node.ControllerConfig.REALITYConfigs.ShortIds) != 1 {
++		t.Fatalf("legacy REALITY values changed: %+v", node.ControllerConfig.REALITYConfigs)
++	}
++}

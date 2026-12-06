@@ -15,6 +15,10 @@ XrayR
 XrayR*
 !XrayR.sh
 !XrayR.service
+!.github/workflows/xrayr-2026-release.yml
+!docs/xrayr-2026/
+!docs/xrayr-2026/**
+!install-xrayr-2026.sh
 access.log
 error.log
 .lego

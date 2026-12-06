@@ -1,0 +1,186 @@
+diff --git a/proxy/proxy.go b/proxy/proxy.go
+index 6008437..e90825e 100644
+--- a/proxy/proxy.go
++++ b/proxy/proxy.go
+@@ -369,6 +369,9 @@ func (w *VisionWriter) WriteMultiBuffer(mb buf.MultiBuffer) error {
+ 				if w.trafficState.IsTLS && b.Len() >= 6 && bytes.Equal(TlsApplicationDataStart, b.BytesTo(3)) && isComplete {
+ 					if w.trafficState.EnableXtls {
+ 						*switchToDirectCopy = true
++						// This Direct frame may be the final write, so suppress the
++						// outer TLS alert before it can enter the inner TLS stream.
++						SuppressOuterCloseNotify(w.conn)
+ 					}
+ 					var command byte = CommandPaddingContinue
+ 					if i == len(mb)-1 {
+diff --git a/testing/scenarios/vless_test.go b/testing/scenarios/vless_test.go
+index a624b08..dea1a18 100644
+--- a/testing/scenarios/vless_test.go
++++ b/testing/scenarios/vless_test.go
+@@ -1,6 +1,8 @@
+ package scenarios
+ 
+ import (
++	"bytes"
++	gotls "crypto/tls"
+ 	"encoding/base64"
+ 	"encoding/hex"
+ 	"fmt"
+@@ -739,3 +741,158 @@ func TestVlessBlockDelay(t *testing.T) {
+ 		})
+ 	}
+ }
++
++// tapConn records bytes crossing the target connection. Once hold is enabled,
++// writes are flushed together by Close so Direct is the final Vision block.
++type tapConn struct {
++	net.Conn
++	read, written, held bytes.Buffer
++	hold                bool
++}
++
++func (c *tapConn) Read(b []byte) (int, error) {
++	n, err := c.Conn.Read(b)
++	c.read.Write(b[:n])
++	return n, err
++}
++
++func (c *tapConn) Write(b []byte) (int, error) {
++	c.written.Write(b)
++	if c.hold {
++		return c.held.Write(b)
++	}
++	return c.Conn.Write(b)
++}
++
++func (c *tapConn) Close() error {
++	if c.held.Len() > 0 {
++		_ = c.Conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
++		_, _ = c.Conn.Write(c.held.Bytes())
++	}
++	return c.Conn.Close()
++}
++
++// The target answers and closes in one TCP write. The application must receive
++// exactly the target's TLS stream, with no outer close_notify appended to it.
++func TestVlessXtlsVisionDirectInLastBlock(t *testing.T) {
++	ct, ctHash := cert.MustGenerate(nil, cert.CommonName("localhost"))
++	certPEM, keyPEM := ct.ToPEM()
++	pair, err := gotls.X509KeyPair(certPEM, keyPEM)
++	common.Must(err)
++
++	for _, closeNotify := range []bool{false, true} {
++		t.Run(fmt.Sprint("closeNotify=", closeNotify), func(t *testing.T) {
++			listener, err := net.Listen("tcp", "127.0.0.1:0")
++			common.Must(err)
++			defer listener.Close()
++
++			wrote := make(chan []byte, 1)
++			go func() {
++				conn, acceptErr := listener.Accept()
++				if acceptErr != nil {
++					return
++				}
++				_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
++				tap := &tapConn{Conn: conn}
++				target := gotls.Server(tap, &gotls.Config{
++					Certificates:           []gotls.Certificate{pair},
++					MinVersion:             gotls.VersionTLS13,
++					SessionTicketsDisabled: true,
++				})
++				if target.Handshake() == nil {
++					tap.hold = true
++					_, _ = target.Write(make([]byte, 600))
++				}
++				if closeNotify {
++					_ = target.Close()
++				} else {
++					_ = tap.Close()
++				}
++				wrote <- append([]byte(nil), tap.written.Bytes()...)
++			}()
++
++			dest := net.TCPDestination(net.LocalHostIP, net.Port(listener.Addr().(*net.TCPAddr).Port))
++			userID := protocol.NewID(uuid.New())
++			user := &protocol.User{Account: serial.ToTypedMessage(&vless.Account{Id: userID.String(), Flow: vless.XRV})}
++
++			serverPort := tcp.PickPort()
++			serverConfig := &core.Config{
++				Inbound: []*core.InboundHandlerConfig{{
++					ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
++						PortList: &net.PortList{Range: []*net.PortRange{net.SinglePortRange(serverPort)}},
++						Listen:   net.NewIPOrDomain(net.LocalHostIP),
++						StreamSettings: &internet.StreamConfig{
++							ProtocolName: "tcp",
++							SecurityType: serial.GetMessageType(&tls.Config{}),
++							SecuritySettings: []*serial.TypedMessage{serial.ToTypedMessage(&tls.Config{
++								Certificate: []*tls.Certificate{tls.ParseCertificate(ct)},
++							})},
++						},
++					}),
++					ProxySettings: serial.ToTypedMessage(&inbound.Config{Users: []*protocol.User{user}}),
++				}},
++				Outbound: []*core.OutboundHandlerConfig{{
++					ProxySettings: serial.ToTypedMessage(&freedom.Config{
++						FinalRules: []*freedom.FinalRuleConfig{{Action: freedom.RuleAction_Allow}},
++					}),
++				}},
++			}
++
++			clientPort := tcp.PickPort()
++			clientConfig := &core.Config{
++				Inbound: []*core.InboundHandlerConfig{{
++					ReceiverSettings: serial.ToTypedMessage(&proxyman.ReceiverConfig{
++						PortList: &net.PortList{Range: []*net.PortRange{net.SinglePortRange(clientPort)}},
++						Listen:   net.NewIPOrDomain(net.LocalHostIP),
++					}),
++					ProxySettings: serial.ToTypedMessage(&dokodemo.Config{
++						RewriteAddress:  net.NewIPOrDomain(dest.Address),
++						RewritePort:     uint32(dest.Port),
++						AllowedNetworks: []net.Network{net.Network_TCP},
++					}),
++				}},
++				Outbound: []*core.OutboundHandlerConfig{{
++					ProxySettings: serial.ToTypedMessage(&outbound.Config{Vnext: &protocol.ServerEndpoint{
++						Address: net.NewIPOrDomain(net.LocalHostIP),
++						Port:    uint32(serverPort),
++						User:    user,
++					}}),
++					SenderSettings: serial.ToTypedMessage(&proxyman.SenderConfig{
++						StreamSettings: &internet.StreamConfig{
++							ProtocolName: "tcp",
++							TransportSettings: []*internet.TransportConfig{{
++								ProtocolName: "tcp",
++								Settings:     serial.ToTypedMessage(&transtcp.Config{}),
++							}},
++							SecurityType: serial.GetMessageType(&tls.Config{}),
++							SecuritySettings: []*serial.TypedMessage{serial.ToTypedMessage(&tls.Config{
++								PinnedPeerCertSha256: [][]byte{ctHash[:]},
++							})},
++						},
++					}),
++				}},
++			}
++
++			servers, err := InitializeServerConfigs(serverConfig, clientConfig)
++			common.Must(err)
++			defer CloseAllServers(servers)
++
++			conn, err := net.Dial("tcp", "127.0.0.1:"+clientPort.String())
++			common.Must(err)
++			_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
++			app := &tapConn{Conn: conn}
++			defer app.Close()
++			_, tlsErr := io.ReadAll(gotls.Client(app, &gotls.Config{InsecureSkipVerify: true}))
++			_, copyErr := io.Copy(io.Discard, app)
++
++			select {
++			case want := <-wrote:
++				if got := app.read.Bytes(); !bytes.Equal(got, want) || tlsErr != nil || copyErr != nil {
++					t.Errorf("read %d bytes, target wrote %d; TLS: %v; tail: %v", len(got), len(want), tlsErr, copyErr)
++				}
++			case <-time.After(10 * time.Second):
++				t.Error("target did not finish")
++			}
++		})
++	}
++}

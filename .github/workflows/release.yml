@@ -9,6 +9,7 @@ on:
     tags:
       - "v*"
       - "!v*-vision-*"
+      - "!v*-xrayr-2026-*"
     paths:
       - "**/*.go"
       - "go.mod"
