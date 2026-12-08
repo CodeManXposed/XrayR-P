@@ -1,9 +1,9 @@
-name: Build XrayR-2026 RC1
+name: Build XrayR-2026 RC2
 
 on:
   push:
     tags:
-      - "v0.9.6-xrayr-2026-rc1"
+      - "v0.9.6-xrayr-2026-rc2"
 
 permissions:
   contents: write
@@ -18,6 +18,7 @@ jobs:
       GOTOOLCHAIN: go1.27.4
       XRAYR_COMMIT: 074d44ce3c26de408fad9e667322ce2d2acc1a71
       XRAY_CORE_COMMIT: 676eaf66f8f05d4d558ee7a74b4736623d3feeb9
+      REALITY_COMMIT: 4bb46b2afd8b4f1f082fbaccae34fd3c7a3f8973
     steps:
       - name: Check out release metadata
         uses: actions/checkout@v6
@@ -32,12 +33,17 @@ jobs:
         run: |
           git clone --depth 1 --branch v0.9.6 https://github.com/metamoss/XrayR.git src/xrayr
           git clone --depth 1 --branch v26.11.9 https://github.com/XTLS/Xray-core.git src/xray-core
+          git clone https://github.com/XTLS/REALITY.git src/reality
           test "$(git -C src/xrayr rev-parse HEAD)" = "${XRAYR_COMMIT}"
           test "$(git -C src/xray-core rev-parse HEAD)" = "${XRAY_CORE_COMMIT}"
+          git -C src/reality checkout "${REALITY_COMMIT}"
+          test "$(git -C src/reality rev-parse HEAD)" = "${REALITY_COMMIT}"
           git -C src/xrayr apply --check "$GITHUB_WORKSPACE/docs/xrayr-2026/xrayr-compat.patch"
           git -C src/xrayr apply "$GITHUB_WORKSPACE/docs/xrayr-2026/xrayr-compat.patch"
           git -C src/xray-core apply --check "$GITHUB_WORKSPACE/docs/xrayr-2026/xray-core.patch"
           git -C src/xray-core apply "$GITHUB_WORKSPACE/docs/xrayr-2026/xray-core.patch"
+          git -C src/reality apply --check "$GITHUB_WORKSPACE/docs/xrayr-2026/reality-legacy-x25519.patch"
+          git -C src/reality apply "$GITHUB_WORKSPACE/docs/xrayr-2026/reality-legacy-x25519.patch"
 
       - name: Upgrade XrayR module graph
         run: |
@@ -51,6 +57,7 @@ jobs:
           go work init ./src/xrayr ./src/xray-core
           go work edit -go=1.27
           go work edit -toolchain=go1.27.4
+          go work edit -replace=github.com/xtls/reality=./src/reality
 
       - name: Run Xray-core regression tests
         run: |
@@ -58,6 +65,9 @@ jobs:
           go test ./common/protocol/quic
           go test ./testing/scenarios -run '^TestVlessXtlsVisionDirectInLastBlock$' -count=3 -timeout=240s
           go test ./proxy ./proxy/vless/encoding ./proxy/vless/inbound ./proxy/vless/outbound ./transport/internet/reality ./transport/internet/stat
+
+      - name: Test legacy and hybrid REALITY clients
+        run: bash docs/xrayr-2026/test-reality-dual.sh
 
       - name: Run XrayR compatibility gates
         run: |
@@ -100,10 +110,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           prerelease: true
-          name: XrayR-2026 RC1
+          name: XrayR-2026 RC2
           body_path: docs/xrayr-2026/RELEASE.md
           files: |
             XrayR-linux-64.zip
             XrayR-linux-64.zip.dgst
             docs/xrayr-2026/xray-core.patch
             docs/xrayr-2026/xrayr-compat.patch
+            docs/xrayr-2026/reality-legacy-x25519.patch

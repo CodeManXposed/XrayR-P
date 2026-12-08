@@ -79,7 +79,7 @@ index ece2004..cc52a4a 100644
 -	version  = "0.9.6"
 -	codename = "XrayR"
 -	intro    = "A Xray backend that supports many panels"
-+	version  = "26.11.9-rc1"
++	version  = "26.11.9-rc2"
 +	codename = "XrayR-2026"
 +	intro    = "XrayR 0.9.6 with Xray-core v26.11.9"
  )

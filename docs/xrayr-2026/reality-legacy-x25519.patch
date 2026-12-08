@@ -1,0 +1,48 @@
+diff --git a/tls.go b/tls.go
+index 51decd7..fc873e9 100644
+--- a/tls.go
++++ b/tls.go
+@@ -212,30 +212,25 @@ func Server(ctx context.Context, conn net.Conn, config *Config) (*Conn, error) {
+ 			if copying || err != nil || hs.c.vers != VersionTLS13 || !config.ServerNames[hs.clientHello.serverName] {
+ 				break
+ 			}
+-			var peerPub, peerPub2 []byte
++			// REALITY clients before the ML-KEM transition only send a standalone
++			// X25519 key share. New clients send X25519MLKEM768 first and may also
++			// send X25519. Prefer the standalone share when present, then fall back
++			// to the X25519 component embedded in the hybrid share so both client
++			// generations derive the same authentication key as the server.
++			var peerPub []byte
+ 			for _, keyShare := range hs.clientHello.keyShares {
+-				if keyShare.group == X25519MLKEM768 && len(keyShare.data) == mlkem.EncapsulationKeySize768+32 {
+-					if peerPub2 != nil {
+-						peerPub2 = nil // ensure fail
+-						break          // ensure once
+-					}
+-					peerPub2 = keyShare.data[mlkem.EncapsulationKeySize768:]
+-					continue // fast continue
+-				}
+ 				if keyShare.group == X25519 && len(keyShare.data) == 32 {
+-					if peerPub != nil {
+-						peerPub2 = nil // ensure fail
+-						break          // ensure once
+-					}
+ 					peerPub = keyShare.data
+-					break // ensure order
++					break
+ 				}
+ 			}
+-			if peerPub2 == nil {
+-				break // reject outdated/strange Client Hello that doesn't have X25519MLKEM768 before optional X25519
+-			}
+ 			if peerPub == nil {
+-				peerPub = peerPub2 // secondary choice: X25519 in X25519MLKEM768
++				for _, keyShare := range hs.clientHello.keyShares {
++					if keyShare.group == X25519MLKEM768 && len(keyShare.data) == mlkem.EncapsulationKeySize768+32 {
++						peerPub = keyShare.data[mlkem.EncapsulationKeySize768:]
++						break
++					}
++				}
+ 			}
+ 			for peerPub != nil && config.PrivateKey != nil {
+ 				peerKey, err := ecdh.X25519().NewPublicKey(peerPub)
