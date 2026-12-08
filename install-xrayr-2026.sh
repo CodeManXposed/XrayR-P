@@ -3,8 +3,9 @@
 set -euo pipefail
 
 readonly release="v0.9.6-xrayr-2026-rc1"
-readonly installer_url="https://raw.githubusercontent.com/CodeManXposed/XrayR-P/${release}/install.sh"
-readonly installer_sha256="ba9fe5b563331a1619097198cb6970221b422d6f0fb9b3ebe897556cdceb8ceb"
+readonly installer_revision="9b31eb7bf611fa09f8e3f10e4cb8c1262db30526"
+readonly installer_url="https://raw.githubusercontent.com/CodeManXposed/XrayR-P/${installer_revision}/install.sh"
+readonly installer_sha256="dcbdc68c6717045ee67b226d69c83b675d2eb45260bdd2f8c9add0bd8dd84414"
 readonly package_sha256="e1f39bd6568d933d90c2db9c7bfa203797af15b2fd9c5d12e355c98f2873232c"
 
 fail() {

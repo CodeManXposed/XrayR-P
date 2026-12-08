@@ -19,7 +19,7 @@ Linux amd64 only:
 curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-xrayr-2026.sh | bash
 ```
 
-The wrapper pins both the tagged installer and release ZIP by SHA256. It does not track `latest`.
+The wrapper pins the installer to a fixed commit and the release ZIP to the RC1 tag, both with SHA256 checks. Its startup check reads `systemctl show -p MainPID` on systemd 219 and newer; `NRestarts` is optional on older versions. It does not track `latest`.
 
 ## Compatibility scope
 
