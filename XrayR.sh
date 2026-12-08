@@ -16,9 +16,11 @@ download() {
     local url="$1"
     local out="$2"
     if command -v curl >/dev/null 2>&1; then
-        curl -L --fail --connect-timeout 15 --retry 2 --retry-delay 2 -o "$out" "$url"
+        curl -4 -L --fail --connect-timeout 15 --retry 2 --retry-delay 2 -o "$out" "$url" ||
+            curl -6 -L --fail --connect-timeout 15 --retry 2 --retry-delay 2 -o "$out" "$url"
     else
-        wget -q --timeout=20 --tries=2 --no-check-certificate -O "$out" "$url"
+        wget -4 -q --timeout=20 --tries=2 --no-check-certificate -O "$out" "$url" ||
+            wget -6 -q --timeout=20 --tries=2 --no-check-certificate -O "$out" "$url"
     fi
 }
 

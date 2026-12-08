@@ -46,6 +46,21 @@ fi
 [[ "$(normalize_version "0.9.8")" == "v0.9.8" ]]
 [[ "$(normalize_version "v0.9.8")" == "v0.9.8" ]]
 
+release=centos
+rpm() { [[ "$1" == -q ]]; }
+yum() { echo "yum should not run when dependencies are installed" >&2; return 1; }
+install_base
+unset -f rpm yum
+
+families="${test_dir}/address-families"
+curl() {
+    printf '%s\n' "$1" >>"${families}"
+    [[ "$1" == -6 ]]
+}
+download https://example.invalid/test "${test_dir}/download"
+[[ "$(cat "${families}")" == $'-4\n-6' ]]
+unset -f curl
+
 systemctl() {
     [[ "$1" == show && "$2" == XrayR && "$3" == -p && "$#" == 4 ]] || return 1
     case "$4" in

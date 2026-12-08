@@ -54,16 +54,28 @@ detect_arch() {
 }
 
 install_base() {
+    local packages=(wget curl unzip tar ca-certificates socat)
+
     if [[ "${release}" == "centos" ]]; then
+        if command_exists rpm && rpm -q "${packages[@]}" >/dev/null 2>&1; then
+            echo "基础依赖已安装，跳过软件源检查。"
+            return 0
+        fi
         if command_exists dnf; then
-            dnf install -y wget curl unzip tar ca-certificates socat
+            dnf install -y "${packages[@]}"
         else
-            yum install -y epel-release
-            yum install -y wget curl unzip tar ca-certificates socat
+            if ! rpm -q epel-release >/dev/null 2>&1; then
+                yum install -y epel-release || return 1
+            fi
+            yum install -y "${packages[@]}"
         fi
     else
-        apt-get update -y
-        apt-get install -y wget curl unzip tar ca-certificates socat
+        if command_exists dpkg && dpkg -s "${packages[@]}" >/dev/null 2>&1; then
+            echo "基础依赖已安装，跳过软件源检查。"
+            return 0
+        fi
+        apt-get update -y || return 1
+        apt-get install -y "${packages[@]}"
     fi
 }
 
@@ -82,9 +94,11 @@ download() {
     local out="$2"
 
     if command_exists curl; then
-        curl -L --fail --connect-timeout 15 --retry 2 --retry-delay 2 -o "$out" "$url"
+        curl -4 -L --fail --connect-timeout 15 --retry 2 --retry-delay 2 -o "$out" "$url" ||
+            curl -6 -L --fail --connect-timeout 15 --retry 2 --retry-delay 2 -o "$out" "$url"
     else
-        wget -q --timeout=20 --tries=2 --no-check-certificate -O "$out" "$url"
+        wget -4 -q --timeout=20 --tries=2 --no-check-certificate -O "$out" "$url" ||
+            wget -6 -q --timeout=20 --tries=2 --no-check-certificate -O "$out" "$url"
     fi
 }
 
@@ -439,7 +453,10 @@ main() {
     [[ $EUID -ne 0 ]] && echo -e "${red}错误:${plain} 必须使用 root 用户运行此脚本！" && exit 1
     detect_release
     detect_arch
-    install_base
+    install_base || {
+        echo -e "${red}基础依赖安装失败；XrayR 服务未修改。请先修复系统软件源。${plain}" >&2
+        exit 1
+    }
     install_XrayR "$1"
 }
 
