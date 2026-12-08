@@ -46,6 +46,23 @@ fi
 [[ "$(normalize_version "0.9.8")" == "v0.9.8" ]]
 [[ "$(normalize_version "v0.9.8")" == "v0.9.8" ]]
 
+systemctl() {
+    [[ "$1" == show && "$2" == XrayR && "$3" == -p && "$#" == 4 ]] || return 1
+    case "$4" in
+        MainPID) echo 'MainPID=12345' ;;
+        NRestarts)
+            if [[ "${MOCK_SYSTEMD_OLD:-0}" == 0 ]]; then echo 'NRestarts=3'; fi
+            ;;
+    esac
+}
+
+[[ "$(service_property MainPID)" == 12345 ]]
+MOCK_SYSTEMD_OLD=1
+[[ -z "$(service_property NRestarts)" ]]
+MOCK_SYSTEMD_OLD=0
+[[ "$(service_property NRestarts)" == 3 ]]
+unset -f systemctl
+
 check_status() {
     return 0
 }
@@ -66,8 +83,22 @@ service_property() {
     esac
 }
 
-if XRAYR_STARTUP_GRACE_SECONDS=1 XRAYR_STABILITY_SECONDS=0 wait_for_stable_service; then
-    echo "wait_for_stable_service accepted an already-restarted process" >&2
+XRAYR_STARTUP_GRACE_SECONDS=1 XRAYR_STABILITY_SECONDS=0 wait_for_stable_service
+
+printf '0\n' >"${test_dir}/restart-reads"
+service_property() {
+    case "$1" in
+        MainPID) echo 12345 ;;
+        NRestarts)
+            reads=$(cat "${test_dir}/restart-reads")
+            printf '%s\n' "$((reads + 1))" >"${test_dir}/restart-reads"
+            if [[ "${reads}" == 0 ]]; then echo 1; else echo 2; fi
+            ;;
+    esac
+}
+
+if XRAYR_STARTUP_GRACE_SECONDS=1 XRAYR_STABILITY_SECONDS=1 wait_for_stable_service; then
+    echo "wait_for_stable_service accepted a process that restarted during observation" >&2
     exit 1
 fi
 

@@ -239,7 +239,11 @@ check_status() {
 
 service_property() {
     local property="$1"
-    systemctl show XrayR -p "${property}" --value 2>/dev/null | tr -d '[:space:]'
+    local output=""
+    output=$(systemctl show XrayR -p "${property}" 2>/dev/null) || return 0
+    case "${output}" in
+        "${property}="*) printf '%s' "${output#*=}" ;;
+    esac
 }
 
 wait_for_stable_service() {
@@ -271,11 +275,6 @@ wait_for_stable_service() {
         echo -e "${red}XrayR 未能在 ${startup_grace} 秒内稳定启动。${plain}"
         return 1
     fi
-    if [[ "${initial_restarts}" != "0" ]]; then
-        echo -e "${red}XrayR 启动阶段已经发生 ${initial_restarts} 次自动重启。${plain}"
-        return 1
-    fi
-
     elapsed=0
     while (( elapsed < stability_window )); do
         sleep 1
