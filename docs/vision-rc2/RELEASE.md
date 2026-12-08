@@ -9,4 +9,4 @@ XrayR `v0.9.6` + Xray-core `v1.251015.0` 的 Linux amd64/arm64 预发行候选�
 
 该版本不会修改现有 `/etc/XrayR/config.yml`。它是候选版，不代表对所有网络丢包或审查干扰作出保证。
 
-ARM64 发布包：`XrayR-linux-arm64-v8a.zip`，SHA256 `b542cf537ea344ebe99615a6dcde7e0df60ee4f54124889ab798f82ea963a4f2`。已在 Linux ARM64 虚拟机执行版本命令，真实节点流量尚未验证。
+ARM64 发布包：`XrayR-linux-arm64-v8a.zip`，SHA256 `b542cf537ea344ebe99615a6dcde7e0df60ee4f54124889ab798f82ea963a4f2`。已在 Linux ARM64 虚拟机完成安装，并在 Ubuntu 24.04 ARM64 实机升级：旧配置 SHA256 不变，新进程通过 60 秒稳定性检查，`NRestarts=0`，随后两分钟记录了 636 次连接接入。

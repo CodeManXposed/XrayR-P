@@ -29,7 +29,7 @@ XrayR 业务源码没有修改；补丁仅作用于隔离检出的 Xray-core 源
 - Xray-core QUIC 嗅探测试通过。
 - Vision 最后一次 Direct 写入回归测试用 Go 1.25.3 连续运行 3 轮通过。
 - 删除提前抑制修复后，同一测试稳定多出 24 字节外层 TLS 记录，并在无源站 `close_notify` 时复现 `bad record MAC`。
-- Linux amd64 和 arm64 均为静态链接、剥离符号的 ELF；arm64 二进制已在 Linux ARM64 虚拟机中执行版本命令。ARM64 真实节点流量尚未验证。
+- Linux amd64 和 arm64 均为静态链接、剥离符号的 ELF；arm64 二进制已在 Linux ARM64 虚拟机中通过完整安装验证。Ubuntu 24.04 ARM64 实机升级后，旧配置 SHA256 未变化，新进程通过 60 秒稳定性检查，`NRestarts=0`，并在随后两分钟记录了 636 次连接接入。
 
 这些结果证明已覆盖本次观察到的 XrayR 进程崩溃和 Vision 收尾 MAC 错误，不等于承诺所有网络丢包、GFW 干扰或真实 Antigravity 50–65 秒断流都已消失。生产替换前仍应先在独立实验节点跑真实会话。
 
