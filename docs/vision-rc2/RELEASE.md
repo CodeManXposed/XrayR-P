@@ -1,4 +1,4 @@
-XrayR `v0.9.6` + Xray-core `v1.251015.0` 的 Linux amd64 预发行候选版。
+XrayR `v0.9.6` + Xray-core `v1.251015.0` 的 Linux amd64/arm64 预发行候选版。
 
 修复内容：
 
@@ -8,3 +8,5 @@ XrayR `v0.9.6` + Xray-core `v1.251015.0` 的 Linux amd64 预发行候选版。
 - 安装脚本连续观察新进程 60 秒；退出或自动重启会回滚，成功后仍保留旧二进制。
 
 该版本不会修改现有 `/etc/XrayR/config.yml`。它是候选版，不代表对所有网络丢包或审查干扰作出保证。
+
+ARM64 发布包：`XrayR-linux-arm64-v8a.zip`，SHA256 `b542cf537ea344ebe99615a6dcde7e0df60ee4f54124889ab798f82ea963a4f2`。已在 Linux ARM64 虚拟机执行版本命令，真实节点流量尚未验证。

@@ -46,6 +46,11 @@ fi
 [[ "$(normalize_version "0.9.8")" == "v0.9.8" ]]
 [[ "$(normalize_version "v0.9.8")" == "v0.9.8" ]]
 
+uname() { [[ "$1" == -m ]] && printf 'aarch64\n'; }
+detect_arch
+[[ "${arch}" == "arm64-v8a" ]]
+unset -f uname
+
 release=centos
 rpm() { [[ "$1" == -q ]]; }
 yum() { echo "yum should not run when dependencies are installed" >&2; return 1; }

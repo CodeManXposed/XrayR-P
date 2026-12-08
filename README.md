@@ -90,7 +90,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/i
 curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-vision-rc2.sh | sudo bash
 ```
 
-它保留现有 `/etc/XrayR/config.yml`，连续观察新进程 60 秒，异常时自动回滚。详情见 [RC2 说明](docs/vision-rc2/README.md)。
+支持 Linux amd64 和 arm64（`aarch64`）。它保留现有 `/etc/XrayR/config.yml`，连续观察新进程 60 秒，异常时自动回滚。详情见 [RC2 说明](docs/vision-rc2/README.md)。
 
 安装后可使用数字菜单：
 

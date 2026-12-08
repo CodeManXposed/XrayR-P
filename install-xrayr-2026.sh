@@ -6,7 +6,6 @@ readonly release="v0.9.6-xrayr-2026-rc2"
 readonly installer_revision="c9b136174d75cbda3039122bfb4951e7e27ae496"
 readonly installer_url="https://raw.githubusercontent.com/CodeManXposed/XrayR-P/${installer_revision}/install.sh"
 readonly installer_sha256="59131f577a9f49649d6a3beacd5fe76e767ec116444d79a32079fc2d17a7ac0f"
-readonly package_sha256="f571c1043da6118fa23655d000c026bb3205a5c40500b7600529972c595382e5"
 
 fail() {
     echo "错误: $*" >&2
@@ -25,10 +24,17 @@ sha256_file() {
 }
 
 [[ ${EUID} -eq 0 ]] || fail "请使用 root 用户运行，或使用 curl ... | sudo bash。"
-[[ $(uname -s) == "Linux" ]] || fail "XrayR-2026 RC2 仅提供 Linux amd64。"
+[[ $(uname -s) == "Linux" ]] || fail "XrayR-2026 RC2 仅提供 Linux amd64/arm64。"
 case "$(uname -m)" in
-    x86_64|amd64) ;;
-    *) fail "XrayR-2026 RC2 仅提供 Linux amd64，当前架构为 $(uname -m)。" ;;
+    x86_64|amd64)
+        readonly arch_name="amd64"
+        readonly package_sha256="f571c1043da6118fa23655d000c026bb3205a5c40500b7600529972c595382e5"
+        ;;
+    aarch64|arm64)
+        readonly arch_name="arm64"
+        readonly package_sha256="4e69985b36c6db66575ebefc1b586a8aa397a0076b1994bc7d3367aa1b4ba3db"
+        ;;
+    *) fail "XrayR-2026 RC2 仅提供 Linux amd64/arm64，当前架构为 $(uname -m)。" ;;
 esac
 
 config_before=""
@@ -53,7 +59,7 @@ fi
 actual_installer_sha256=$(sha256_file "${installer}")
 [[ "${actual_installer_sha256}" == "${installer_sha256}" ]] || fail "安装器 SHA256 校验失败。"
 
-echo "安装固定候选版本 XrayR-2026 RC2（Linux amd64）"
+echo "安装固定候选版本 XrayR-2026 RC2（Linux ${arch_name}）"
 echo "现有 /etc/XrayR/config.yml 将原样保留；启动失败会自动回滚旧二进制。"
 XRAYR_EXPECTED_SHA256="${package_sha256}" \
 XRAYR_STARTUP_GRACE_SECONDS=15 \

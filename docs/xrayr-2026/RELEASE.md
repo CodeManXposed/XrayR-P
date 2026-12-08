@@ -15,10 +15,12 @@ Highlights:
 
 Known compatibility boundary: Shadowsocks `none`/`plain` and the old core IV-check switch were removed upstream. Raw custom Xray JSON using deleted fields may require migration. The REALITY compatibility patch deliberately restores the pre-ML-KEM X25519 server path while retaining the new hybrid path. This RC has passed local regression, cross-version transfer, and compile gates but still requires an isolated real-route soak before production.
 
-After the release workflow succeeds, install the pinned Linux amd64 build with:
+Install the pinned Linux amd64 or arm64 build with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-xrayr-2026.sh | bash
 ```
 
 On a host with a broken IPv6 route, use `curl -4` for the bootstrap command. The installer then tries IPv4 before IPv6 and skips package repositories when all dependencies are installed.
+
+ARM64 asset: `XrayR-linux-arm64-v8a.zip` (SHA256 `4e69985b36c6db66575ebefc1b586a8aa397a0076b1994bc7d3367aa1b4ba3db`). Its statically linked binary passed a Linux ARM64 version smoke test; production traffic on ARM64 remains to be validated.

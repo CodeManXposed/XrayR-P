@@ -14,13 +14,15 @@ The binary stays named `XrayR`. Existing systemd units and `/etc/XrayR/config.ym
 
 ## One-click installer
 
-Linux amd64 only:
+Linux amd64 and arm64 (`aarch64`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-xrayr-2026.sh | bash
 ```
 
 The wrapper pins the installer to a fixed commit and the release ZIP to the RC2 tag, both with SHA256 checks. Its startup check reads `systemctl show -p MainPID` on systemd 219 and newer; `NRestarts` is optional on older versions. It does not track `latest`.
+
+The release provides `XrayR-linux-64.zip` for amd64 and `XrayR-linux-arm64-v8a.zip` for arm64. The arm64 ZIP SHA256 is `4e69985b36c6db66575ebefc1b586a8aa397a0076b1994bc7d3367aa1b4ba3db`. The arm64 binary is statically linked, was executed in a Linux ARM64 VM, and returned the expected RC2 version. Live traffic on the user's ARM host has not been tested.
 
 If the host advertises IPv6 but cannot reach GitHub over IPv6, fetch the wrapper with `curl -4`:
 
