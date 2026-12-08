@@ -7,12 +7,13 @@
 ## 一键安装或升级
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/v0.9.4-vision-rc1/install-vision-rc1.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-vision-rc1.sh | sudo bash
 ```
 
 - 只支持 Linux amd64。
 - 固定安装 `v0.9.4-vision-rc1`，不会跟随 `latest`。
 - 安装器和发行包都会进行 SHA256 校验。
+- 若主机的 IPv6 路由不可用，获取入口脚本时使用 `curl -4`；安装器内部会先尝试 IPv4，再尝试 IPv6。
 - 已有 `/etc/XrayR/config.yml` 会保留；升级时会备份旧二进制，启动失败则自动回滚。
 - 首次安装会写入示例配置，但不会在填写面板参数前启动。
 

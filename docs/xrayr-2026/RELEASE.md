@@ -20,3 +20,5 @@ After the release workflow succeeds, install the pinned Linux amd64 build with:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-xrayr-2026.sh | bash
 ```
+
+On a host with a broken IPv6 route, use `curl -4` for the bootstrap command. The installer then tries IPv4 before IPv6 and skips package repositories when all dependencies are installed.

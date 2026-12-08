@@ -3,9 +3,9 @@
 set -euo pipefail
 
 readonly release="v0.9.6-xrayr-2026-rc2"
-readonly installer_revision="9b31eb7bf611fa09f8e3f10e4cb8c1262db30526"
+readonly installer_revision="c9b136174d75cbda3039122bfb4951e7e27ae496"
 readonly installer_url="https://raw.githubusercontent.com/CodeManXposed/XrayR-P/${installer_revision}/install.sh"
-readonly installer_sha256="dcbdc68c6717045ee67b226d69c83b675d2eb45260bdd2f8c9add0bd8dd84414"
+readonly installer_sha256="59131f577a9f49649d6a3beacd5fe76e767ec116444d79a32079fc2d17a7ac0f"
 readonly package_sha256="f571c1043da6118fa23655d000c026bb3205a5c40500b7600529972c595382e5"
 
 fail() {
@@ -41,9 +41,11 @@ trap 'rm -rf -- "${work_dir}"' EXIT
 installer="${work_dir}/install.sh"
 
 if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --connect-timeout 15 --retry 2 --retry-delay 2 "${installer_url}" -o "${installer}"
+    curl -4 -fsSL --connect-timeout 15 --retry 2 --retry-delay 2 "${installer_url}" -o "${installer}" ||
+        curl -6 -fsSL --connect-timeout 15 --retry 2 --retry-delay 2 "${installer_url}" -o "${installer}"
 elif command -v wget >/dev/null 2>&1; then
-    wget -q --timeout=20 --tries=2 -O "${installer}" "${installer_url}"
+    wget -4 -q --timeout=20 --tries=2 -O "${installer}" "${installer_url}" ||
+        wget -6 -q --timeout=20 --tries=2 -O "${installer}" "${installer_url}"
 else
     fail "需要 curl 或 wget。"
 fi

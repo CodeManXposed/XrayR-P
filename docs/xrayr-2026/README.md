@@ -22,6 +22,14 @@ curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-
 
 The wrapper pins the installer to a fixed commit and the release ZIP to the RC2 tag, both with SHA256 checks. Its startup check reads `systemctl show -p MainPID` on systemd 219 and newer; `NRestarts` is optional on older versions. It does not track `latest`.
 
+If the host advertises IPv6 but cannot reach GitHub over IPv6, fetch the wrapper with `curl -4`:
+
+```bash
+curl -4 -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-xrayr-2026.sh | bash
+```
+
+The wrapper and installer try IPv4 first, then IPv6. When required packages are already installed, the installer skips the package manager, so an obsolete CentOS 7 mirror list does not delay upgrades.
+
 ## Compatibility scope
 
 The release gate includes the legacy XrayR YAML shape and a `NewV2board` VLESS TCP + REALITY + `xtls-rprx-vision` inbound on port 10030. The installer preserves the existing `/etc/XrayR/config.yml` byte for byte, watches the service for 60 seconds, and restores the prior binary if startup fails.

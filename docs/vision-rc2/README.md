@@ -13,6 +13,7 @@ curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/install-
 - 更新前保留当前二进制；新进程连续观察 60 秒，期间退出或自动重启会立即回滚。
 - 成功后仍保留 `/usr/local/XrayR/XrayR.previous`，方便人工回退。
 - 仅支持 Linux amd64。
+- 若主机的 IPv6 路由不可用，获取入口脚本时使用 `curl -4`；安装器内部会先尝试 IPv4，再尝试 IPv6。
 
 ## 组成
 
@@ -36,5 +37,5 @@ XrayR 业务源码没有修改；补丁仅作用于隔离检出的 Xray-core 源
 
 - Linux amd64 二进制 SHA256：`3a427e1701436520da8781c41c8e375b6890ce494226717478b1bdfb3aaf7658`
 - 发布 ZIP SHA256：`f2743ece4ef5ac475aaf33607ea5c7a30bd239f81a4bebe158c82d77c7015b41`
-- 固定版本安装器 SHA256：`ba9fe5b563331a1619097198cb6970221b422d6f0fb9b3ebe897556cdceb8ceb`
+- 固定版本安装器 SHA256：`59131f577a9f49649d6a3beacd5fe76e767ec116444d79a32079fc2d17a7ac0f`
 - Xray-core 补丁 SHA256：`bed6deb0f9278e94e3cd8b56bda80cba8ac03ebca642599977a311cd6f05928a`

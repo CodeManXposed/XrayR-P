@@ -80,6 +80,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/CodeManXposed/XrayR-P/main/i
 ```
 
 安装脚本默认优先下载本仓库 Release，旧源仅作为备用下载源。
+若服务器的 IPv6 路由不可用，获取入口脚本时使用 `curl -4`；安装脚本的后续下载会先尝试 IPv4，再尝试 IPv6。基础依赖已安装时会跳过软件源检查。
 
 ### Vision + QUIC RC2 候选版
 
